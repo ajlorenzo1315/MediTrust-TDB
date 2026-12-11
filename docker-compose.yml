@@ -99,7 +99,7 @@ services:
   identity:
     <<: *api
     environment: {<<: *env, SERVICE: identity}
-    volumes: [deployment:/shared:ro, identity-data:/data]
+    volumes: [deployment:/shared:ro, identity-data:/data, "./.auth/users.json:/auth/users.json:ro"]
   clinical:
     <<: *api
     environment: {<<: *env, SERVICE: clinical}
