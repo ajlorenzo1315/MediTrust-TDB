@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: replicas verify hash and recursive pin
+ok 1 - replicas verify hash and recursive pin
+  ---
+  duration_ms: 33.277135
+  type: 'test'
+  ...
+# Subtest: fallback on offline node
+ok 2 - fallback on offline node
+  ---
+  duration_ms: 1.409512
+  type: 'test'
+  ...
+# Subtest: fallback on corrupted bytes
+ok 3 - fallback on corrupted bytes
+  ---
+  duration_ms: 1.853306
+  type: 'test'
+  ...
+# Subtest: repair missing replica without changing CID or digest
+ok 4 - repair missing replica without changing CID or digest
+  ---
+  duration_ms: 2.482446
+  type: 'test'
+  ...
+# Subtest: repair restores pin even if cat succeeds
+ok 5 - repair restores pin even if cat succeeds
+  ---
+  duration_ms: 1.603407
+  type: 'test'
+  ...
+# Subtest: cannot repair if both copies invalid
+ok 6 - cannot repair if both copies invalid
+  ---
+  duration_ms: 0.563973
+  type: 'test'
+  ...
+# Subtest: offline replica reports failed repair, healthy copy survives
+ok 7 - offline replica reports failed repair, healthy copy survives
+  ---
+  duration_ms: 2.650204
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 120.928326

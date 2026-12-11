@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: replicas verify hash and recursive pin
+ok 1 - replicas verify hash and recursive pin
+  ---
+  duration_ms: 19.032166
+  type: 'test'
+  ...
+# Subtest: fallback on offline node
+ok 2 - fallback on offline node
+  ---
+  duration_ms: 1.262574
+  type: 'test'
+  ...
+# Subtest: fallback on corrupted bytes
+ok 3 - fallback on corrupted bytes
+  ---
+  duration_ms: 4.792955
+  type: 'test'
+  ...
+# Subtest: repair missing replica without changing CID or digest
+ok 4 - repair missing replica without changing CID or digest
+  ---
+  duration_ms: 3.998222
+  type: 'test'
+  ...
+# Subtest: repair restores pin even if cat succeeds
+ok 5 - repair restores pin even if cat succeeds
+  ---
+  duration_ms: 2.273726
+  type: 'test'
+  ...
+# Subtest: cannot repair if both copies invalid
+ok 6 - cannot repair if both copies invalid
+  ---
+  duration_ms: 0.785049
+  type: 'test'
+  ...
+# Subtest: offline replica reports failed repair, healthy copy survives
+ok 7 - offline replica reports failed repair, healthy copy survives
+  ---
+  duration_ms: 2.742479
+  type: 'test'
+  ...
+# Subtest: AES-GCM roundtrip and distinct IV
+ok 8 - AES-GCM roundtrip and distinct IV
+  ---
+  duration_ms: 2.271183
+  type: 'test'
+  ...
+# Subtest: AES-GCM rejects tampering, wrong key and wrong context
+ok 9 - AES-GCM rejects tampering, wrong key and wrong context
+  ---
+  duration_ms: 0.485997
+  type: 'test'
+  ...
+# Subtest: allergy exact match and inactive records
+ok 10 - allergy exact match and inactive records
+  ---
+  duration_ms: 0.201648
+  type: 'test'
+  ...
+# Subtest: dose schedule and invalid inputs
+ok 11 - dose schedule and invalid inputs
+  ---
+  duration_ms: 0.419859
+  type: 'test'
+  ...
+# Subtest: load balancing filters full doctors and selects smallest ratio
+ok 12 - load balancing filters full doctors and selects smallest ratio
+  ---
+  duration_ms: 0.179625
+  type: 'test'
+  ...
+# Subtest: reminders and completed dose
+ok 13 - reminders and completed dose
+  ---
+  duration_ms: 0.106107
+  type: 'test'
+  ...
+# Subtest: quorum waits for all votes; objections override majority
+ok 14 - quorum waits for all votes; objections override majority
+  ---
+  duration_ms: 0.19654
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.536212
