@@ -1,0 +1,11 @@
+.git
+node_modules
+.env
+evidencias
+frontend
+proxy
+docs
+scripts
+
+.auth/
+.auth.backup-*/

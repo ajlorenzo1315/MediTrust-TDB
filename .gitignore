@@ -1,0 +1,11 @@
+node_modules/
+.env
+*.key
+*.enc
+__pycache__/
+.DS_Store
+evidencias/*
+!evidencias/.gitkeep
+
+.auth/
+.auth.backup-*/
