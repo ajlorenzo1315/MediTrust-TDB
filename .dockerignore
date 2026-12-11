@@ -5,7 +5,13 @@ evidencias
 frontend
 proxy
 docs
-scripts
 
 .auth/
-.auth.backup-*/
+
+.qbft/
+
+__pycache__/
+*.pyc
+.qbft-v4/
+backups/
+evidencias/

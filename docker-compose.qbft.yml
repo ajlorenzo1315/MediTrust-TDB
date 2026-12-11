@@ -1,0 +1,438 @@
+# Independent QBFT lab. Do not mix with the Hardhat compose project.
+name: meditrust-consortium-qbft
+services:
+  chain:
+    image: hyperledger/besu:25.6.0
+    user: ${LAB_UID:-1000}:${LAB_GID:-1000}
+    environment:
+      JAVA_OPTS: -Xms256m -Xmx512m
+    mem_limit: 1200m
+    restart: 'no'
+    command:
+    - --data-path=/data
+    - --genesis-file=/config/genesis.json
+    - --node-private-key-file=/config/key
+    - --static-nodes-file=/config/static-nodes.json
+    - --p2p-host=${QBFT_PREFIX:-172.30.87}.11
+    - --nat-method=NONE
+    - --discovery-enabled=false
+    - --sync-mode=FULL
+    - --rpc-http-enabled
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-port=8545
+    - --rpc-http-api=ETH,NET,WEB3,QBFT
+    - --host-allowlist=*
+    - --min-gas-price=0
+    - --logging=INFO
+    volumes:
+    - ./.qbft-v4/chain/config:/config:ro
+    - ./.qbft-v4/chain/data:/data
+    networks:
+      private:
+        ipv4_address: ${QBFT_PREFIX:-172.30.87}.11
+  deploy:
+    build: .
+    image: meditrust-consortium:4.0
+    command:
+    - node
+    - src/deploy.mjs
+    environment:
+      RPC_URL: http://chain:8545
+      CHAIN_ID: '31348'
+      LOCAL_SIGNING: '1'
+      NETWORK_NODES: '[{"id":"chain","label":"Hospital A","url":"http://chain:8545"},{"id":"node-b","label":"Hospital
+        B","url":"http://node-b:8545"},{"id":"node-c","label":"Hospital C","url":"http://node-c:8545"},{"id":"node-d","label":"Farmacia
+        / autoridad","url":"http://node-d:8545"}]'
+    depends_on:
+      chain:
+        condition: service_started
+      node-b:
+        condition: service_started
+      node-c:
+        condition: service_started
+      node-d:
+        condition: service_started
+    volumes:
+    - deployment:/shared
+    networks:
+    - private
+    restart: 'no'
+  ipfs-a:
+    image: ipfs/kubo:v0.32.1
+    restart: unless-stopped
+    entrypoint:
+    - /bin/sh
+    - -ec
+    command:
+    - 'if [ ! -f /data/ipfs/config ]; then ipfs init --profile=server; fi
+
+      ipfs bootstrap rm --all
+
+      ipfs config Addresses.API /ip4/0.0.0.0/tcp/5001
+
+      ipfs config Addresses.Gateway /ip4/0.0.0.0/tcp/8080
+
+      exec ipfs daemon --migrate=true
+
+      '
+    environment:
+      IPFS_PATH: /data/ipfs
+    networks:
+    - private
+    healthcheck:
+      test:
+      - CMD
+      - ipfs
+      - --api
+      - /ip4/127.0.0.1/tcp/5001
+      - id
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    volumes:
+    - ipfs-a-data:/data/ipfs
+  ipfs-b:
+    image: ipfs/kubo:v0.32.1
+    restart: unless-stopped
+    entrypoint:
+    - /bin/sh
+    - -ec
+    command:
+    - 'if [ ! -f /data/ipfs/config ]; then ipfs init --profile=server; fi
+
+      ipfs bootstrap rm --all
+
+      ipfs config Addresses.API /ip4/0.0.0.0/tcp/5001
+
+      ipfs config Addresses.Gateway /ip4/0.0.0.0/tcp/8080
+
+      exec ipfs daemon --migrate=true
+
+      '
+    environment:
+      IPFS_PATH: /data/ipfs
+    networks:
+    - private
+    healthcheck:
+      test:
+      - CMD
+      - ipfs
+      - --api
+      - /ip4/127.0.0.1/tcp/5001
+      - id
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    volumes:
+    - ipfs-b-data:/data/ipfs
+  identity:
+    build: .
+    image: meditrust-consortium:4.0
+    restart: unless-stopped
+    environment:
+      RPC_URL: http://chain:8545
+      IPFS_URLS: http://ipfs-a:5001,http://ipfs-b:5001
+      INTERNAL_KEY: ${INTERNAL_KEY:-demo-internal-only}
+      DEPLOYMENT: /shared/deployment.json
+      SERVICE: identity
+      LOCAL_SIGNING: '1'
+      CHAIN_ID: '31348'
+      NETWORK_NODES: '[{"id":"chain","label":"Hospital A","url":"http://chain:8545"},{"id":"node-b","label":"Hospital
+        B","url":"http://node-b:8545"},{"id":"node-c","label":"Hospital C","url":"http://node-c:8545"},{"id":"node-d","label":"Farmacia
+        / autoridad","url":"http://node-d:8545"}]'
+      NODE_ROUTING: '{"0":"http://chain:8545","1":"http://chain:8545","2":"http://node-b:8545","3":"http://node-c:8545","4":"http://node-b:8545","5":"http://node-d:8545","6":"http://node-d:8545","7":"http://node-d:8545","9":"http://node-c:8545"}'
+    depends_on:
+      deploy:
+        condition: service_completed_successfully
+      ipfs-a:
+        condition: service_healthy
+      ipfs-b:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks:
+    - private
+    volumes:
+    - deployment:/shared:ro
+    - identity-data:/data
+    - ./.auth/users.json:/auth/users.json:ro
+  clinical:
+    build: .
+    image: meditrust-consortium:4.0
+    restart: unless-stopped
+    environment:
+      RPC_URL: http://node-b:8545
+      IPFS_URLS: http://ipfs-a:5001,http://ipfs-b:5001
+      INTERNAL_KEY: ${INTERNAL_KEY:-demo-internal-only}
+      DEPLOYMENT: /shared/deployment.json
+      SERVICE: clinical
+      LOCAL_SIGNING: '1'
+      CHAIN_ID: '31348'
+      NETWORK_NODES: '[{"id":"chain","label":"Hospital A","url":"http://chain:8545"},{"id":"node-b","label":"Hospital
+        B","url":"http://node-b:8545"},{"id":"node-c","label":"Hospital C","url":"http://node-c:8545"},{"id":"node-d","label":"Farmacia
+        / autoridad","url":"http://node-d:8545"}]'
+      NODE_ROUTING: '{"0":"http://chain:8545","1":"http://chain:8545","2":"http://node-b:8545","3":"http://node-c:8545","4":"http://node-b:8545","5":"http://node-d:8545","6":"http://node-d:8545","7":"http://node-d:8545","9":"http://node-c:8545"}'
+    depends_on:
+      deploy:
+        condition: service_completed_successfully
+      ipfs-a:
+        condition: service_healthy
+      ipfs-b:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks:
+    - private
+    volumes:
+    - deployment:/shared:ro
+    - clinical-data:/data
+  pharmacy:
+    build: .
+    image: meditrust-consortium:4.0
+    restart: unless-stopped
+    environment:
+      RPC_URL: http://node-d:8545
+      IPFS_URLS: http://ipfs-a:5001,http://ipfs-b:5001
+      INTERNAL_KEY: ${INTERNAL_KEY:-demo-internal-only}
+      DEPLOYMENT: /shared/deployment.json
+      SERVICE: pharmacy
+      LOCAL_SIGNING: '1'
+      CHAIN_ID: '31348'
+      NETWORK_NODES: '[{"id":"chain","label":"Hospital A","url":"http://chain:8545"},{"id":"node-b","label":"Hospital
+        B","url":"http://node-b:8545"},{"id":"node-c","label":"Hospital C","url":"http://node-c:8545"},{"id":"node-d","label":"Farmacia
+        / autoridad","url":"http://node-d:8545"}]'
+      NODE_ROUTING: '{"0":"http://chain:8545","1":"http://chain:8545","2":"http://node-b:8545","3":"http://node-c:8545","4":"http://node-b:8545","5":"http://node-d:8545","6":"http://node-d:8545","7":"http://node-d:8545","9":"http://node-c:8545"}'
+    depends_on:
+      deploy:
+        condition: service_completed_successfully
+      ipfs-a:
+        condition: service_healthy
+      ipfs-b:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks:
+    - private
+    volumes:
+    - deployment:/shared:ro
+    - pharmacy-data:/data
+  scheduling:
+    build: .
+    image: meditrust-consortium:4.0
+    restart: unless-stopped
+    environment:
+      RPC_URL: http://node-c:8545
+      IPFS_URLS: http://ipfs-a:5001,http://ipfs-b:5001
+      INTERNAL_KEY: ${INTERNAL_KEY:-demo-internal-only}
+      DEPLOYMENT: /shared/deployment.json
+      SERVICE: scheduling
+      LOCAL_SIGNING: '1'
+      CHAIN_ID: '31348'
+      NETWORK_NODES: '[{"id":"chain","label":"Hospital A","url":"http://chain:8545"},{"id":"node-b","label":"Hospital
+        B","url":"http://node-b:8545"},{"id":"node-c","label":"Hospital C","url":"http://node-c:8545"},{"id":"node-d","label":"Farmacia
+        / autoridad","url":"http://node-d:8545"}]'
+      NODE_ROUTING: '{"0":"http://chain:8545","1":"http://chain:8545","2":"http://node-b:8545","3":"http://node-c:8545","4":"http://node-b:8545","5":"http://node-d:8545","6":"http://node-d:8545","7":"http://node-d:8545","9":"http://node-c:8545"}'
+    depends_on:
+      deploy:
+        condition: service_completed_successfully
+      ipfs-a:
+        condition: service_healthy
+      ipfs-b:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks:
+    - private
+    volumes:
+    - deployment:/shared:ro
+    - scheduling-data:/data
+  alerts:
+    build: .
+    image: meditrust-consortium:4.0
+    restart: unless-stopped
+    environment:
+      RPC_URL: http://node-d:8545
+      IPFS_URLS: http://ipfs-a:5001,http://ipfs-b:5001
+      INTERNAL_KEY: ${INTERNAL_KEY:-demo-internal-only}
+      DEPLOYMENT: /shared/deployment.json
+      SERVICE: alerts
+      LOCAL_SIGNING: '1'
+      CHAIN_ID: '31348'
+      NETWORK_NODES: '[{"id":"chain","label":"Hospital A","url":"http://chain:8545"},{"id":"node-b","label":"Hospital
+        B","url":"http://node-b:8545"},{"id":"node-c","label":"Hospital C","url":"http://node-c:8545"},{"id":"node-d","label":"Farmacia
+        / autoridad","url":"http://node-d:8545"}]'
+      NODE_ROUTING: '{"0":"http://chain:8545","1":"http://chain:8545","2":"http://node-b:8545","3":"http://node-c:8545","4":"http://node-b:8545","5":"http://node-d:8545","6":"http://node-d:8545","7":"http://node-d:8545","9":"http://node-c:8545"}'
+    depends_on:
+      deploy:
+        condition: service_completed_successfully
+      ipfs-a:
+        condition: service_healthy
+      ipfs-b:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks:
+    - private
+    volumes:
+    - deployment:/shared:ro
+    - alerts-data:/data
+  proxy:
+    image: nginx:1.27.5-alpine
+    ports:
+    - 127.0.0.1:${QBFT_PORT:-8083}:8080
+    volumes:
+    - ./proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      identity:
+        condition: service_healthy
+      clinical:
+        condition: service_healthy
+      pharmacy:
+        condition: service_healthy
+      scheduling:
+        condition: service_healthy
+      alerts:
+        condition: service_healthy
+    networks:
+    - private
+    - edge
+    restart: unless-stopped
+  node-b:
+    image: hyperledger/besu:25.6.0
+    user: ${LAB_UID:-1000}:${LAB_GID:-1000}
+    environment:
+      JAVA_OPTS: -Xms256m -Xmx512m
+    mem_limit: 1200m
+    restart: 'no'
+    command:
+    - --data-path=/data
+    - --genesis-file=/config/genesis.json
+    - --node-private-key-file=/config/key
+    - --static-nodes-file=/config/static-nodes.json
+    - --p2p-host=${QBFT_PREFIX:-172.30.87}.12
+    - --nat-method=NONE
+    - --discovery-enabled=false
+    - --sync-mode=FULL
+    - --rpc-http-enabled
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-port=8545
+    - --rpc-http-api=ETH,NET,WEB3,QBFT
+    - --host-allowlist=*
+    - --min-gas-price=0
+    - --logging=INFO
+    volumes:
+    - ./.qbft-v4/node-b/config:/config:ro
+    - ./.qbft-v4/node-b/data:/data
+    networks:
+      private:
+        ipv4_address: ${QBFT_PREFIX:-172.30.87}.12
+  node-c:
+    image: hyperledger/besu:25.6.0
+    user: ${LAB_UID:-1000}:${LAB_GID:-1000}
+    environment:
+      JAVA_OPTS: -Xms256m -Xmx512m
+    mem_limit: 1200m
+    restart: 'no'
+    command:
+    - --data-path=/data
+    - --genesis-file=/config/genesis.json
+    - --node-private-key-file=/config/key
+    - --static-nodes-file=/config/static-nodes.json
+    - --p2p-host=${QBFT_PREFIX:-172.30.87}.13
+    - --nat-method=NONE
+    - --discovery-enabled=false
+    - --sync-mode=FULL
+    - --rpc-http-enabled
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-port=8545
+    - --rpc-http-api=ETH,NET,WEB3,QBFT
+    - --host-allowlist=*
+    - --min-gas-price=0
+    - --logging=INFO
+    volumes:
+    - ./.qbft-v4/node-c/config:/config:ro
+    - ./.qbft-v4/node-c/data:/data
+    networks:
+      private:
+        ipv4_address: ${QBFT_PREFIX:-172.30.87}.13
+  node-d:
+    image: hyperledger/besu:25.6.0
+    user: ${LAB_UID:-1000}:${LAB_GID:-1000}
+    environment:
+      JAVA_OPTS: -Xms256m -Xmx512m
+    mem_limit: 1200m
+    restart: 'no'
+    command:
+    - --data-path=/data
+    - --genesis-file=/config/genesis.json
+    - --node-private-key-file=/config/key
+    - --static-nodes-file=/config/static-nodes.json
+    - --p2p-host=${QBFT_PREFIX:-172.30.87}.14
+    - --nat-method=NONE
+    - --discovery-enabled=false
+    - --sync-mode=FULL
+    - --rpc-http-enabled
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-port=8545
+    - --rpc-http-api=ETH,NET,WEB3,QBFT
+    - --host-allowlist=*
+    - --min-gas-price=0
+    - --logging=INFO
+    volumes:
+    - ./.qbft-v4/node-d/config:/config:ro
+    - ./.qbft-v4/node-d/data:/data
+    networks:
+      private:
+        ipv4_address: ${QBFT_PREFIX:-172.30.87}.14
+networks:
+  private:
+    internal: true
+    ipam:
+      config:
+      - subnet: ${QBFT_PREFIX:-172.30.87}.0/24
+  edge: {}
+volumes:
+  deployment: {}
+  ipfs-a-data: {}
+  ipfs-b-data: {}
+  identity-data: {}
+  clinical-data: {}
+  pharmacy-data: {}
+  scheduling-data: {}
+  alerts-data: {}

@@ -1,11 +1,12 @@
 node_modules/
+artifacts/
+cache/
 .env
-*.key
-*.enc
-__pycache__/
-.DS_Store
-evidencias/*
-!evidencias/.gitkeep
 
 .auth/
-.auth.backup-*/
+.qbft/
+__pycache__/
+*.pyc
+.qbft-v4/
+backups/
+evidencias/control/
