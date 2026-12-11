@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {seal,unseal,sha256,matchesAllergy,scheduleDoses,nextProvider,reminderState,reviewStatus} from '../src/rules.mjs';
+test('AES-GCM roundtrip and distinct IV',()=>{const key=randomBytes(32),v=Buffer.from('synthetic clinical result');const a=seal(key,v,'doc1'),b=seal(key,v,'doc1');assert.notDeepEqual(a,b);assert.deepEqual(unseal(key,a,'doc1'),v);assert.notEqual(sha256(a),sha256(v));});
+test('AES-GCM rejects tampering, wrong key and wrong context',()=>{const key=randomBytes(32);const a=seal(key,Buffer.from('result'),'doc1');assert.throws(()=>unseal(randomBytes(32),a,'doc1'));assert.throws(()=>unseal(key,a,'doc2'));a[a.length-1]^=1;assert.throws(()=>unseal(key,a,'doc1'));});
+test('allergy exact match and inactive records',()=>{assert.equal(matchesAllergy(['SUB-A'],[{substance:'sub-a',active:true},{substance:'SUB-A',active:false},{substance:'SUB-B'}]).length,1);});
+test('dose schedule and invalid inputs',()=>{assert.deepEqual(scheduleDoses({startAt:100,intervalHours:8,doses:2}),[{index:0,at:100},{index:1,at:28900}]);assert.throws(()=>scheduleDoses({startAt:100,intervalHours:0,doses:2}));assert.throws(()=>scheduleDoses({startAt:100,intervalHours:1,doses:121}));});
+test('load balancing filters full doctors and selects smallest ratio',()=>{assert.equal(nextProvider([{id:'a',capacity:2,occupied:2,slot:8},{id:'b',capacity:6,occupied:2,slot:9},{id:'c',capacity:10,occupied:1,slot:10}]).id,'c');assert.equal(nextProvider([{id:'a',capacity:2,occupied:0,slot:null}]),null);});
+test('reminders and completed dose',()=>{assert.equal(reminderState(99,false,100),'due');assert.equal(reminderState(101,false,100),'upcoming');assert.equal(reminderState(100000,false,100),'scheduled');assert.equal(reminderState(99,true,100),'completed');});
+test('quorum waits for all votes; objections override majority',()=>{assert.equal(reviewStatus([1,1]),'pending');assert.equal(reviewStatus([1,1,3]),'approved');assert.equal(reviewStatus([1,1,2]),'discrepancy');assert.equal(reviewStatus([1,3,3]),'discrepancy');});

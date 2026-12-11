@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+process.env.HARDHAT_CONFIG=fileURLToPath(new URL('../ethereum-local/hardhat.config.cjs',import.meta.url));
+const {default:hardhat}=await import('hardhat');
+import solc from 'solc';
+import {BrowserProvider,ContractFactory} from 'ethers';
+import {newId,ZERO} from '../src/rules.mjs';
+const src=await fs.readFile(new URL('../ethereum-local/contracts/MediTrust.sol',import.meta.url),'utf8');
+const input={language:'Solidity',sources:{'MediTrust.sol':{content:src}},settings:{optimizer:{enabled:true,runs:200},viaIR:true,evmVersion:'paris',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}};
+const compilation=JSON.parse(solc.compile(JSON.stringify(input)));
+assert.equal((compilation.errors||[]).filter(e=>e.severity==='error').map(e=>e.formattedMessage).join('\n'),'');
+const artifacts=compilation.contracts['MediTrust.sol'];
+const mined=async p=>(await p).wait();
+test('Solidity: permissions, quorum, pharmacy and capacity rules', {timeout:180000}, async()=>{
+ const raw=hardhat.network.provider;await raw.request({method:'hardhat_reset',params:[]});const provider=new BrowserProvider(raw,undefined,{pollingInterval:100,cacheTimeout:-1});
+ try{
+ const signers=await Promise.all(Array.from({length:11},(_,i)=>provider.getSigner(i)));const addr=await Promise.all(signers.map(x=>x.getAddress()));
+ const make=async(name,...args)=>{const a=artifacts[name];const c=await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,signers[0]).deploy(...args);await c.waitForDeployment();return c;};
+ const I=await make('IdentityGovernance',[addr[2],addr[3],addr[4]]);const M=await make('MedicalRecords',await I.getAddress());const P=await make('PharmaSafety',await I.getAddress());const A=await make('Appointments',await I.getAddress());
+ for(const [i,r,o] of [[1,2,0],[2,3,1],[3,3,2],[4,3,3],[5,4,4],[6,5,5],[7,6,6],[8,7,7],[9,2,0]])await mined(I.register(addr[i],r,o));
+ const block=await provider.getBlock('latest'),time=block.timestamp;
+ const id=newId();await assert.rejects(M.connect(signers[5]).registerRecord(id,addr[1],newId(),ZERO));
+ for(const i of [2,3,4,5])await mined(I.connect(signers[1]).grant(addr[i],1,time+3600));
+ await mined(M.connect(signers[5]).registerRecord(id,addr[1],newId(),ZERO));
+ await assert.rejects(M.connect(signers[2]).openReview(id,[addr[2],addr[2],addr[4]]));
+ await mined(M.connect(signers[2]).openReview(id,[addr[2],addr[3],addr[4]]));
+ await mined(M.connect(signers[2]).submitReview(id,1,newId()));
+ await assert.rejects(M.connect(signers[2]).submitReview(id,1,newId()));
+ await mined(M.connect(signers[3]).submitReview(id,1,newId()));assert.equal(Number((await M.getReview(id)).status),1);
+ await mined(M.connect(signers[4]).submitReview(id,2,newId()));assert.equal(Number((await M.getReview(id)).status),3);
+ const id2=newId();await mined(M.connect(signers[5]).registerRecord(id2,addr[1],newId(),id));assert.equal(await M.superseded(id),true);assert.equal(Number((await M.getReview(id2)).status),0);
+ await mined(I.connect(signers[1]).revoke(addr[5],1));assert.equal(await I.hasAccess(addr[1],addr[5],1),false);
+ await mined(I.connect(signers[2]).proposeOrganization(8,addr[10]));await mined(I.connect(signers[2]).voteOrganization(1));assert.equal(await I.organizations(8),false);await assert.rejects(I.connect(signers[2]).voteOrganization(1));await mined(I.connect(signers[3]).voteOrganization(1));assert.equal(await I.organizations(8),true);
+ const lot=newId();await assert.rejects(P.connect(signers[6]).registerLot(lot,'MED-A',time+7200,10));await mined(P.connect(signers[7]).registerLot(lot,'MED-A',time+7200,10));await mined(P.connect(signers[7]).proposeTransfer(lot,addr[6]));await mined(P.connect(signers[6]).acceptTransfer(lot));
+ const disp=newId();await mined(P.connect(signers[6]).dispense(disp,lot,2,newId()));assert.equal(Number((await P.lots(lot)).units),8);await assert.rejects(P.connect(signers[6]).dispense(disp,lot,1,newId()));
+ await mined(P.connect(signers[8]).setStatus(lot,3));await assert.rejects(P.connect(signers[6]).dispense(newId(),lot,1,newId()));await assert.rejects(P.connect(signers[8]).setStatus(lot,1));
+ const expiring=newId();await mined(P.connect(signers[7]).registerLot(expiring,'MED-B',time+7200,2));await mined(P.connect(signers[7]).proposeTransfer(expiring,addr[6]));await mined(P.connect(signers[6]).acceptTransfer(expiring));
+ await raw.request({method:'evm_increaseTime',params:[7500]});await raw.request({method:'evm_mine',params:[]});assert.equal(Number(await P.status(expiring)),4);await assert.rejects(P.connect(signers[6]).dispense(newId(),expiring,1,newId()));
+ const day=Math.floor((time+2*86400)/86400)*86400;await mined(A.connect(signers[2]).setCapacity(1));const appt=newId();await mined(A.connect(signers[1]).book(appt,addr[2],day,8));await assert.rejects(A.connect(signers[9]).book(newId(),addr[2],day,9));await mined(A.connect(signers[1]).cancel(appt));assert.equal(Number(await A.occupied(addr[2],day)),0);await mined(A.connect(signers[9]).book(newId(),addr[2],day,8));
+ }finally{await provider.destroy();}
+});
