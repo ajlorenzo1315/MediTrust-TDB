@@ -1,0 +1,11 @@
+{
+  "name": "meditrust-ethereum-local",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "chain": "hardhat node --hostname 0.0.0.0 --port 8545"
+  },
+  "dependencies": {
+    "hardhat": "2.26.3"
+  }
+}
