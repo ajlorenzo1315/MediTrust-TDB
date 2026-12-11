@@ -2,9 +2,11 @@
 """Read-only validation of the extension against a running synthetic demo."""
 import argparse, json, pathlib, urllib.request, urllib.error, subprocess, time, base64, hashlib
 p=argparse.ArgumentParser();p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--scenario',required=True,type=pathlib.Path);p.add_argument('--failover',action='store_true');p.add_argument('--repair-pin',action='store_true',help='Prueba controlada: retira un pin de A y verifica su reposición; no ejecuta GC');args=p.parse_args()
+from auth_client import Sessions
+sessions=Sessions(args.url)
 scenario=json.loads(args.scenario.read_text()); rows=[]
 def get(path,actor='ana',body=None):
-    req=urllib.request.Request(args.url.rstrip('/')+'/api/'+path,headers={'Authorization':'Bearer demo-'+actor,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+    req=urllib.request.Request(args.url.rstrip('/')+'/api/'+path,headers={'Authorization':'Bearer '+sessions.token(actor),'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
     start=time.monotonic()
     try:
         with urllib.request.urlopen(req,timeout=100) as r: return r.status,json.load(r),round((time.monotonic()-start)*1000)

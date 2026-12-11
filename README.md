@@ -16,4 +16,10 @@ Usar el paquete incremental, no copiar volúmenes o cambiar el nombre Compose. V
 
 ## Seguridad
 
-Credenciales públicas de laboratorio, no datos reales; no cifrado E2E.
+Credenciales individuales de laboratorio, no datos reales; no cifrado E2E.
+
+## Autenticación y explorador de registros
+
+El portal ahora requiere usuario y contraseña individual. Ejecuta `python3 scripts/setup_auth.py` antes de iniciar Docker; `scripts/start.sh` lo hace automáticamente. Consulta localmente `.auth/passwords.json` para acceder (por ejemplo, usuario `ana`). No publiques este archivo ni sus verificadores. Los tokens opacos tienen vigencia de una hora y se revocan al cerrar sesión. Los tokens públicos anteriores se rechazan. El explorador permite buscar registros autorizados, consultar sus CID, huellas, versiones, bloques y transacciones y verificar las réplicas IPFS.
+
+Para actualizar sin reiniciar la cadena y ejecutar las nuevas pruebas, consulta [Autenticación y explorador](docs/AUTH_EXPLORER.md).
