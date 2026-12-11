@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 process.env.HARDHAT_CONFIG=fileURLToPath(new URL('../ethereum-local/hardhat.config.cjs',import.meta.url));
 const {default:hardhat}=await import('hardhat');
 import solc from 'solc';
-import {BrowserProvider,ContractFactory} from 'ethers';
+import {BrowserProvider,ContractFactory,keccak256,toUtf8Bytes} from 'ethers';
 import {newId,ZERO} from '../src/rules.mjs';
 const src=await fs.readFile(new URL('../ethereum-local/contracts/MediTrust.sol',import.meta.url),'utf8');
 const input={language:'Solidity',sources:{'MediTrust.sol':{content:src}},settings:{optimizer:{enabled:true,runs:200},viaIR:true,evmVersion:'paris',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}};
@@ -18,7 +18,7 @@ test('Solidity: permissions, quorum, pharmacy and capacity rules', {timeout:1800
  try{
  const signers=await Promise.all(Array.from({length:11},(_,i)=>provider.getSigner(i)));const addr=await Promise.all(signers.map(x=>x.getAddress()));
  const make=async(name,...args)=>{const a=artifacts[name];const c=await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,signers[0]).deploy(...args);await c.waitForDeployment();return c;};
- const I=await make('IdentityGovernance',[addr[2],addr[3],addr[4]]);const M=await make('MedicalRecords',await I.getAddress());const P=await make('PharmaSafety',await I.getAddress());const A=await make('Appointments',await I.getAddress());
+ const I=await make('IdentityGovernance',[addr[2],addr[3],addr[4]]);const M=await make('MedicalRecords',await I.getAddress());const P=await make('PharmaSafety',await I.getAddress(),await M.getAddress());const A=await make('Appointments',await I.getAddress());
  for(const [i,r,o] of [[1,2,0],[2,3,1],[3,3,2],[4,3,3],[5,4,4],[6,5,5],[7,6,6],[8,7,7],[9,2,0]])await mined(I.register(addr[i],r,o));
  const block=await provider.getBlock('latest'),time=block.timestamp;
  const id=newId();await assert.rejects(M.connect(signers[5]).registerRecord(id,addr[1],newId(),ZERO));
@@ -33,11 +33,13 @@ test('Solidity: permissions, quorum, pharmacy and capacity rules', {timeout:1800
  const id2=newId();await mined(M.connect(signers[5]).registerRecord(id2,addr[1],newId(),id));assert.equal(await M.superseded(id),true);assert.equal(Number((await M.getReview(id2)).status),0);
  await mined(I.connect(signers[1]).revoke(addr[5],1));assert.equal(await I.hasAccess(addr[1],addr[5],1),false);
  await mined(I.connect(signers[2]).proposeOrganization(8,addr[10]));await mined(I.connect(signers[2]).voteOrganization(1));assert.equal(await I.organizations(8),false);await assert.rejects(I.connect(signers[2]).voteOrganization(1));await mined(I.connect(signers[3]).voteOrganization(1));assert.equal(await I.organizations(8),true);
+ const rx=newId();await mined(I.connect(signers[1]).grant(addr[6],2,time+20000));await mined(I.connect(signers[1]).grant(addr[2],1,time+20000));await mined(M.connect(signers[2]).registerTreatment(rx,addr[1],newId(),ZERO,1,3,true,keccak256(toUtf8Bytes('MED-A'))));await mined(P.connect(signers[2]).issuePrescription(rx,'MED-A',5,time+20000));
+ const rxB=newId();await mined(M.connect(signers[2]).registerTreatment(rxB,addr[1],newId(),ZERO,1,3,true,keccak256(toUtf8Bytes('MED-B'))));await mined(P.connect(signers[2]).issuePrescription(rxB,'MED-B',5,time+20000));
  const lot=newId();await assert.rejects(P.connect(signers[6]).registerLot(lot,'MED-A',time+7200,10));await mined(P.connect(signers[7]).registerLot(lot,'MED-A',time+7200,10));await mined(P.connect(signers[7]).proposeTransfer(lot,addr[6]));await mined(P.connect(signers[6]).acceptTransfer(lot));
- const disp=newId();await mined(P.connect(signers[6]).dispense(disp,lot,2,newId()));assert.equal(Number((await P.lots(lot)).units),8);await assert.rejects(P.connect(signers[6]).dispense(disp,lot,1,newId()));
- await mined(P.connect(signers[8]).setStatus(lot,3));await assert.rejects(P.connect(signers[6]).dispense(newId(),lot,1,newId()));await assert.rejects(P.connect(signers[8]).setStatus(lot,1));
+ const disp=newId();await mined(P.connect(signers[6]).dispensePrescription(disp,lot,rx,2,newId()));assert.equal(Number((await P.lots(lot)).units),8);await assert.rejects(P.connect(signers[6]).dispensePrescription(disp,lot,rx,1,newId()));
+ await mined(P.connect(signers[8]).setStatus(lot,3));await assert.rejects(P.connect(signers[6]).dispensePrescription(newId(),lot,rx,1,newId()));await assert.rejects(P.connect(signers[8]).setStatus(lot,1));
  const expiring=newId();await mined(P.connect(signers[7]).registerLot(expiring,'MED-B',time+7200,2));await mined(P.connect(signers[7]).proposeTransfer(expiring,addr[6]));await mined(P.connect(signers[6]).acceptTransfer(expiring));
- await raw.request({method:'evm_increaseTime',params:[7500]});await raw.request({method:'evm_mine',params:[]});assert.equal(Number(await P.status(expiring)),4);await assert.rejects(P.connect(signers[6]).dispense(newId(),expiring,1,newId()));
+ await raw.request({method:'evm_increaseTime',params:[7500]});await raw.request({method:'evm_mine',params:[]});assert.equal(Number(await P.status(expiring)),4);await assert.rejects(P.connect(signers[6]).dispensePrescription(newId(),expiring,rxB,1,newId()));
  const day=Math.floor((time+2*86400)/86400)*86400;await mined(A.connect(signers[2]).setCapacity(1));const appt=newId();await mined(A.connect(signers[1]).book(appt,addr[2],day,8));await assert.rejects(A.connect(signers[9]).book(newId(),addr[2],day,9));await mined(A.connect(signers[1]).cancel(appt));assert.equal(Number(await A.occupied(addr[2],day)),0);await mined(A.connect(signers[9]).book(newId(),addr[2],day,8));
  }finally{await provider.destroy();}
 });

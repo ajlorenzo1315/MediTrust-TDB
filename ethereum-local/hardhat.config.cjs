@@ -15,7 +15,7 @@ module.exports = {
 
   networks: {
     hardhat: {
-      chainId: 31337,
+      chainId: 31347,
       hardfork: "shanghai",
       blockGasLimit: 30000000,
 

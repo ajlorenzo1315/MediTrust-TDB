@@ -11,8 +11,8 @@ import urllib.error
 import urllib.request
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--url', default='http://127.0.0.1:8080')
-parser.add_argument('--output', default='evidencias')
+parser.add_argument('--url', default='http://127.0.0.1:8082')
+parser.add_argument('--output', default='evidencias/consortium')
 args = parser.parse_args()
 from auth_client import Sessions
 sessions=Sessions(args.url)
@@ -55,7 +55,7 @@ def check(label, actor, endpoint, body=None, expected=200, predicate=None):
 
 def run():
     n = int(time.time())
-    check('Estado de Ethereum y contratos', 'ana', 'identity/status', predicate=lambda x: len(x['contracts']) == 4)
+    status=check('Estado de Ethereum y contratos', 'ana', 'identity/status', predicate=lambda x: x.get('schemaVersion')==4 and {'IdentityGovernance','MedicalRecords','PharmaSafety','Appointments','CareExchange','ReferralRegistry','AuditRegistry'}.issubset(x['contracts']))
     check('Denegar acceso sin credenciales', 'unknown', 'identity/status', expected=401)
     check('Bloquear ruta privada por el proxy', 'ana', 'clinical/internal/patient', {'patient':'carlos'}, expected=403)
     check('Restablecer permiso de Carlos', 'carlos', 'identity/revoke', {'professional':'garcia'})
@@ -88,6 +88,8 @@ def run():
     def treatment(product, kind='medication', interval=8, doses=3):
         return check('Prescripción / pauta '+product, 'garcia', 'clinical/records', {'patient':'ana','kind':'treatment','data':{'type':kind,'product':product,'instructions':'Pauta ficticia. No usar clínicamente.','startAt':n-60,'intervalHours':interval,'doses':doses}})
     bad = treatment('MED-A'); good = treatment('MED-B'); vac = treatment('VAC-A','vaccine',24*30,2); other = treatment('Sesión de rehabilitación','other',24,2)
+    for t in (bad, good, vac):
+        check('Emitir receta electrónica vinculada', 'garcia', 'clinical/prescriptions', {'treatment':t['id'],'quantity':1,'expires':n+30*86400})
     def make_lot(product):
         lot = check('Registrar lote '+product, 'fabricante', 'pharmacy/lots', {'product':product,'expiry':n+86400*365,'units':20})['id']
         check('Proponer custodia', 'fabricante', 'pharmacy/transfer', {'lot':lot,'to':'farmacia'})
@@ -115,7 +117,7 @@ def run():
     check('Alerta reconocida se conserva', 'ana', 'alerts/alerts', predicate=lambda x:any(a['id']==alert['id'] and a['acknowledged'] for a in x))
     check('Otro paciente no recibe alerta ajena', 'carlos', 'alerts/alerts', predicate=lambda x:not any(a.get('lot')==good_lot for a in x))
     check('Retirada bloquea dispensación', 'farmacia', 'pharmacy/dispense', payload(good_lot,good), expected=409)
-    date=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=1)).date().isoformat()
+    date=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=1+n%20)).date().isoformat()
     check('Carga de trabajo inicial', 'ana', 'scheduling/capacity?date='+date+'&specialty=general')
     a1=check('Asignación de cita Ana', 'ana', 'scheduling/book', {'date':date,'specialty':'general'})
     a2=check('Asignación de cita Carlos', 'carlos', 'scheduling/book', {'date':date,'specialty':'general'})
@@ -128,7 +130,7 @@ def run():
     check('Gobernanza: segundo voto', 'lopez', 'identity/governance/vote', {'proposal':prop['proposal']})
     check('Centro aprobado por quorum', 'admin', 'identity/governance', predicate=lambda x:any(p['id']==prop['proposal'] and p['executed'] for p in x))
     check('Historial cronológico completo', 'ana', 'clinical/history?patient=ana', predicate=lambda x:all(any(d['id']==i for d in x) for i in [rid,rev['id'],good['id'],vac['id'],other['id']]))
-    (root/'scenario.json').write_text(json.dumps({'request':req['id'],'result':rid,'revised':rev['id'],'badTreatment':bad['id'],'treatment':good['id'],'vaccine':vac['id'],'recalledLot':good_lot,'dispensation':disp['id'],'appointment':a1['id']},indent=2),encoding='utf8')
+    (root/'scenario.json').write_text(json.dumps({'chainId':status['chainId'],'contracts':status['contracts'],'schemaVersion':status['schemaVersion'],'request':req['id'],'result':rid,'revised':rev['id'],'badTreatment':bad['id'],'treatment':good['id'],'vaccine':vac['id'],'recalledLot':good_lot,'dispensation':disp['id'],'appointment':a1['id']},indent=2),encoding='utf8')
 
 exit_code=0
 try:

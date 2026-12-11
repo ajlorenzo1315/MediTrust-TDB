@@ -1,0 +1,40 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import solc from 'solc';
+import {BrowserProvider,ContractFactory} from 'ethers';
+import {newId,ZERO} from '../src/rules.mjs';
+process.env.HARDHAT_CONFIG=fileURLToPath(new URL('../ethereum-local/hardhat.config.cjs',import.meta.url));
+const {default:hh}=await import('hardhat');
+const files=['MediTrust.sol','CareExchange.sol'];
+const sources=Object.fromEntries(await Promise.all(files.map(async f=>[f,{content:await fs.readFile(new URL('../ethereum-local/contracts/'+f,import.meta.url),'utf8')}])));
+const compilation=JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources,settings:{optimizer:{enabled:true,runs:200},viaIR:true,evmVersion:'paris',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}})));
+assert.equal((compilation.errors||[]).filter(e=>e.severity==='error').map(e=>e.formattedMessage).join('\n'),'');
+const artifacts={...compilation.contracts['MediTrust.sol'],...compilation.contracts['CareExchange.sol']};
+const mined=async p=>(await p).wait();
+test('Cross-center handoff requires consent, role, independent organization and exact current version', {timeout:180000}, async()=>{
+ const raw=hh.network.provider;await raw.request({method:'hardhat_reset',params:[]});const provider=new BrowserProvider(raw,undefined,{pollingInterval:100,cacheTimeout:-1});
+ try{
+ const s=await Promise.all(Array.from({length:8},(_,i)=>provider.getSigner(i)));const a=await Promise.all(s.map(x=>x.getAddress()));
+ const make=async(n,...args)=>{const c=await new ContractFactory(artifacts[n].abi,'0x'+artifacts[n].evm.bytecode.object,s[0]).deploy(...args);await c.waitForDeployment();return c;};
+ const I=await make('IdentityGovernance',[a[2],a[3],a[4]]);const M=await make('MedicalRecords',await I.getAddress());const X=await make('CareExchange',await I.getAddress(),await M.getAddress());
+ for(const [i,r,o] of [[1,2,0],[2,3,1],[3,3,2],[4,3,3],[5,3,1],[6,4,4],[7,2,0]])await mined(I.register(a[i],r,o));
+ const expiry=(await provider.getBlock('latest')).timestamp+3600;
+ for(const i of [2,3,5])await mined(I.connect(s[1]).grant(a[i],1,expiry));
+ const doc=newId();await mined(M.connect(s[2]).registerRecord(doc,a[1],newId(),ZERO));
+ await assert.rejects(X.connect(s[1]).request(newId(),doc,a[3]));
+ await assert.rejects(X.connect(s[2]).request(newId(),doc,a[5]));
+ await assert.rejects(X.connect(s[2]).request(newId(),doc,a[6]));
+ const id=newId();await mined(X.connect(s[2]).request(id,doc,a[3]));assert.equal(Number((await X.exchanges(id)).state),1);
+ assert.equal((await X.getFor(a[7])).length,0);assert.equal((await X.getFor(a[1]))[0],id);
+ await assert.rejects(X.connect(s[4]).respond(id,true));
+ await mined(X.connect(s[3]).respond(id,true));assert.equal(Number((await X.exchanges(id)).state),2);
+ await assert.rejects(X.connect(s[3]).respond(id,false));
+ const id2=newId();await mined(X.connect(s[2]).request(id2,doc,a[3]));await mined(I.connect(s[1]).revoke(a[3],1));await assert.rejects(X.connect(s[3]).respond(id2,true));
+ await mined(X.connect(s[1]).cancel(id2));assert.equal(Number((await X.exchanges(id2)).state),4);
+ await mined(I.connect(s[1]).grant(a[3],1,expiry));const id3=newId();await mined(X.connect(s[2]).request(id3,doc,a[3]));
+ const updated=newId();await mined(M.connect(s[2]).registerRecord(updated,a[1],newId(),doc));await assert.rejects(X.connect(s[3]).respond(id3,true));await assert.rejects(X.connect(s[2]).request(newId(),doc,a[3]));
+ await mined(X.connect(s[3]).respond(id3,false));assert.equal(Number((await X.exchanges(id3)).state),3);
+ }finally{await provider.destroy();}
+});

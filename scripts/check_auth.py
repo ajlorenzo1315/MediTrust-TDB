@@ -2,7 +2,7 @@
 """Integration checks against a running synthetic environment; no chain mutations."""
 import argparse,json,pathlib,urllib.request,urllib.error
 from auth_client import Sessions
-p=argparse.ArgumentParser();p.add_argument('--url',default='http://127.0.0.1:8080');args=p.parse_args();sessions=Sessions(args.url);results=[]
+p=argparse.ArgumentParser();p.add_argument('--url',default='http://127.0.0.1:8082');p.add_argument('--output',default='evidencias/consortium/auth');args=p.parse_args();sessions=Sessions(args.url);results=[]
 def req(path,token=None,body=None):
     headers={'Content-Type':'application/json'}
     if token:headers['Authorization']='Bearer '+token
@@ -24,4 +24,4 @@ check('Logout','identity/logout',200,ana,{})
 check('Revoked token rejected across services','clinical/index?patient=ana',401,ana)
 check('Other session survives','identity/me',200,carlos,predicate=lambda x:x.get('id')=='carlos')
 req('identity/logout',carlos,{})
-out=pathlib.Path('evidencias/auth');out.mkdir(parents=True,exist_ok=True);(out/'results.json').write_text(json.dumps(results,indent=2));raise SystemExit(0 if all(x['pass'] for x in results) else 1)
+out=pathlib.Path(args.output);out.mkdir(parents=True,exist_ok=True);(out/'results.json').write_text(json.dumps(results,indent=2));raise SystemExit(0 if all(x['pass'] for x in results) else 1)
