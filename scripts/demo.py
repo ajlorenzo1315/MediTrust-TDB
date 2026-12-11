@@ -14,6 +14,8 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--url', default='http://127.0.0.1:8080')
 parser.add_argument('--output', default='evidencias')
 args = parser.parse_args()
+from auth_client import Sessions
+sessions=Sessions(args.url)
 root = pathlib.Path(args.output) / ('demo_' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S_%f'))
 root.mkdir(parents=True, exist_ok=True)
 results = []
@@ -22,7 +24,7 @@ def check(label, actor, endpoint, body=None, expected=200, predicate=None):
     start = time.monotonic()
     req = urllib.request.Request(args.url.rstrip('/') + '/api/' + endpoint,
         data=None if body is None else json.dumps(body).encode(),
-        headers={'Authorization': 'Bearer demo-' + actor, 'Content-Type': 'application/json'},
+        headers={'Authorization': 'Bearer ' + sessions.token(actor), 'Content-Type': 'application/json'},
         method='GET' if body is None else 'POST')
     try:
         with urllib.request.urlopen(req, timeout=180) as response:

@@ -7,11 +7,12 @@ if [[ ! -f .env ]]; then
   python3 -c 'import secrets; print("PORT=8080\nINTERNAL_KEY="+secrets.token_hex(32))' > .env
   chmod 600 .env
 fi
+python3 scripts/setup_auth.py
 docker compose up --build -d
 # Compose loads .env; use the same configured port without sourcing arbitrary shell code.
 port=$(sed -n 's/^PORT=//p' .env | tail -1); port=${port:-8080}
 for i in $(seq 1 90); do
-  if curl -fsS --max-time 4 -H 'Authorization: Bearer demo-ana' "http://127.0.0.1:${port}/api/identity/status" >/dev/null; then
+  if curl -fsS --max-time 4 "http://127.0.0.1:${port}/api/identity/health" >/dev/null; then
     echo "MediTrust disponible: http://127.0.0.1:${port}"
     docker compose ps -a
     exit 0

@@ -1,0 +1,118 @@
+TAP version 13
+# Subtest: credentials and random distinct sessions
+ok 1 - credentials and random distinct sessions
+  ---
+  duration_ms: 156.343883
+  type: 'test'
+  ...
+# Subtest: logout invalidates only selected token
+ok 2 - logout invalidates only selected token
+  ---
+  duration_ms: 72.662309
+  type: 'test'
+  ...
+# Subtest: expiration and altered token
+ok 3 - expiration and altered token
+  ---
+  duration_ms: 37.648695
+  type: 'test'
+  ...
+# Subtest: failed login throttling
+ok 4 - failed login throttling
+  ---
+  duration_ms: 154.947139
+  type: 'test'
+  ...
+# Subtest: replicas verify hash and recursive pin
+ok 5 - replicas verify hash and recursive pin
+  ---
+  duration_ms: 44.200222
+  type: 'test'
+  ...
+# Subtest: fallback on offline node
+ok 6 - fallback on offline node
+  ---
+  duration_ms: 1.95759
+  type: 'test'
+  ...
+# Subtest: fallback on corrupted bytes
+ok 7 - fallback on corrupted bytes
+  ---
+  duration_ms: 3.200233
+  type: 'test'
+  ...
+# Subtest: repair missing replica without changing CID or digest
+ok 8 - repair missing replica without changing CID or digest
+  ---
+  duration_ms: 3.313904
+  type: 'test'
+  ...
+# Subtest: repair restores pin even if cat succeeds
+ok 9 - repair restores pin even if cat succeeds
+  ---
+  duration_ms: 2.393617
+  type: 'test'
+  ...
+# Subtest: cannot repair if both copies invalid
+ok 10 - cannot repair if both copies invalid
+  ---
+  duration_ms: 0.800346
+  type: 'test'
+  ...
+# Subtest: offline replica reports failed repair, healthy copy survives
+ok 11 - offline replica reports failed repair, healthy copy survives
+  ---
+  duration_ms: 3.955275
+  type: 'test'
+  ...
+# Subtest: AES-GCM roundtrip and distinct IV
+ok 12 - AES-GCM roundtrip and distinct IV
+  ---
+  duration_ms: 4.476565
+  type: 'test'
+  ...
+# Subtest: AES-GCM rejects tampering, wrong key and wrong context
+ok 13 - AES-GCM rejects tampering, wrong key and wrong context
+  ---
+  duration_ms: 1.005405
+  type: 'test'
+  ...
+# Subtest: allergy exact match and inactive records
+ok 14 - allergy exact match and inactive records
+  ---
+  duration_ms: 0.434945
+  type: 'test'
+  ...
+# Subtest: dose schedule and invalid inputs
+ok 15 - dose schedule and invalid inputs
+  ---
+  duration_ms: 0.469948
+  type: 'test'
+  ...
+# Subtest: load balancing filters full doctors and selects smallest ratio
+ok 16 - load balancing filters full doctors and selects smallest ratio
+  ---
+  duration_ms: 0.35162
+  type: 'test'
+  ...
+# Subtest: reminders and completed dose
+ok 17 - reminders and completed dose
+  ---
+  duration_ms: 0.280223
+  type: 'test'
+  ...
+# Subtest: quorum waits for all votes; objections override majority
+ok 18 - quorum waits for all votes; objections override majority
+  ---
+  duration_ms: 0.373783
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 617.302047

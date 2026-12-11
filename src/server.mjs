@@ -1,3 +1,4 @@
+import {createAuth} from './auth.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import { JsonRpcProvider, Contract } from 'ethers';
@@ -30,7 +31,10 @@ const int=(v,min,max)=>{const n=Number(v);requireThat(Number.isSafeInteger(n)&&n
 const str=(v,max=400)=>{requireThat(typeof v==='string'&&v.trim().length>0&&v.length<=max,'Texto inválido');return v.trim();};
 const bytes32=v=>{requireThat(typeof v==='string'&&/^0x[0-9a-f]{64}$/i.test(v),'Identificador inválido');return v;};
 const publicActor=a=>({id:a.id,name:a.name,role:a.role,org:a.org,organization:ORGS[a.org],specialty:a.specialty,address:a.address});
-function getActor(req){const token=(req.headers.authorization||'').replace(/^Bearer /,'');const a=actors.find(x=>'demo-'+x.id===token);if(!a)fail(401,'Selecciona una identidad de demostración');return a;}
+const auth=service==='identity'?createAuth(JSON.parse(await fs.readFile('/auth/users.json','utf8'))):null;
+const bearer=req=>(req.headers.authorization||'').replace(/^Bearer /,'');
+async function getActor(req){const token=bearer(req);let id;if(auth)id=auth.resolve(token);else {try{id=(await callInternal('identity','/internal/session',{token})).id;}catch(e){if(e.status===401)fail(401,'Sesión inválida o caducada');fail(503,'Servicio de identidad no disponible');}}const a=byId(id);if(!a)fail(401,'Sesión inválida o caducada');requireThat(await I.isRole(a.address,ROLE[a.role]),'Identidad no habilitada',403);return a;}
+
 async function allowed(a,...roles){requireThat(roles.includes(a.role)&&await I.isRole(a.address,ROLE[a.role]),'Rol no autorizado',403);}
 function patient(id){const p=byId(id);requireThat(p?.role==='patient','Paciente inválido',404);return p;}
 async function access(a,p,scope=1){requireThat(await I.hasAccess(p.address,a.address,scope),'Acceso no autorizado o caducado',403);}
@@ -46,7 +50,7 @@ async function authorizedDoc(a,id){const r=await chainRecord(id);const p=byAddre
 async function patientData(p){const docs=await history(p);requireThat(!docs.some(d=>d.unavailable),'Historial incompleto: no se pueden comprobar los datos de seguridad',503);const active=docs.filter(d=>!d.superseded&&!d.unavailable);return {allergies:active.filter(d=>d.kind==='allergy').map(d=>({id:d.id,...d.data})),treatments:active.filter(d=>d.kind==='treatment').map(d=>({id:d.id,...d.data})),intakes:active.filter(d=>d.kind==='intake'||d.kind==='vaccination').map(d=>({id:d.id,...d.data})),docs};}
 function validateTreatment(data){const type=str(data.type,20);requireThat(['medication','vaccine','other'].includes(type),'Tipo de tratamiento inválido');const product=type==='other'?str(data.product,80):str(data.product,30);if(type!=='other')requireThat(CATALOG.some(c=>c.id===product),'Producto desconocido');if(type==='vaccine')requireThat(product.startsWith('VAC-'),'Seleccione una vacuna');if(type==='medication')requireThat(product.startsWith('MED-'),'Seleccione un medicamento');const t={type,product,instructions:str(data.instructions||'Pauta ficticia de demostración',500),startAt:int(data.startAt,1,4102444800),intervalHours:int(data.intervalHours,1,8760),doses:int(data.doses,1,120),active:data.active!==false};scheduleDoses(t);return t;}
 async function identityRoute(req,p,q,b,a){
- if(req.method==='GET'&&p==='/actors')return {actors:actors.map(publicActor),catalog:CATALOG,organizations:ORGS,warning:'Identidades ficticias y tokens públicos; no autenticación de producción'};
+ if(req.method==='GET'&&p==='/actors')return {actors:actors.map(publicActor),catalog:CATALOG,organizations:ORGS,warning:'Identidades ficticias con sesión temporal; no autenticación de producción'};
  if(req.method==='GET'&&p==='/status'){const [block,network,client]=await Promise.all([provider.getBlockNumber(),provider.getNetwork(),provider.send('web3_clientVersion',[])]);return {service,chainId:Number(network.chainId),block,contracts:Object.fromEntries(Object.entries(deployment.contracts).map(([k,v])=>[k,v.address])),client,consensus:'Red local de desarrollo (un nodo); quorum de aplicación en Solidity'};}
  if(req.method==='GET'&&p==='/permissions'){const pat=patient(q.get('patient')||a.id);requireThat(a.id===pat.id,'Solo titular',403);const rows=[];for(const x of actors.filter(x=>['doctor','lab','pharmacy'].includes(x.role))){const scope=x.role==='pharmacy'?2:1;rows.push({professional:x.id,scope,expires:Number(await I.permissions(pat.address,x.address,scope)),active:await I.hasAccess(pat.address,x.address,scope)});}return rows;}
  if(req.method==='POST'&&(p==='/grant'||p==='/revoke')){await allowed(a,'patient');const to=byId(b.professional);requireThat(to,'Profesional no encontrado');const scope=to.role==='pharmacy'?2:1;return p==='/grant'?tx(I,a,'grant',to.address,scope,now()+int(b.days??30,1,364)*86400):tx(I,a,'revoke',to.address,scope);}
@@ -58,6 +62,7 @@ async function identityRoute(req,p,q,b,a){
 async function clinicalRoute(req,p,q,b,a){
  if(p==='/internal/safety'&&req.method==='POST'){internal(req);const pat=patient(b.patient),ph=byId(b.pharmacy);requireThat(ph?.role==='pharmacy','Farmacia inválida',403);await access(ph,pat,2);const d=await patientData(pat);return {allergies:d.allergies,treatments:d.treatments};}
  if(p==='/internal/patient'&&req.method==='POST'){internal(req);const pat=patient(b.patient);const d=await patientData(pat);return {allergies:d.allergies,treatments:d.treatments,intakes:d.intakes};}
+ if(req.method==='GET'&&p==='/index'){const pat=patient(q.get('patient')||a.id);await access(a,pat);const ids=await M.getHistory(pat.address);const logs=await M.queryFilter(M.filters.RecordRegistered(null,pat.address));const events=new Map(logs.map(x=>[x.args.id,x]));const rows=[];for(const id of ids){const r=await chainRecord(id);const e=db.documents[id],event=events.get(id);rows.push({id,tx:event?.transactionHash||null,block:event?.blockNumber??null,author:byAddress(r.author)?.id||r.author,created:Number(r.created),previous:r.previous,digest:r.digest,cid:e?.digest===r.digest?e.cid:null,indexed:!!e&&e.digest===r.digest,superseded:await M.superseded(id)});}return rows;}
  if(req.method==='GET'&&p==='/history'){const pat=patient(q.get('patient')||a.id);await access(a,pat);return history(pat);}
  if(req.method==='GET'&&p==='/document'){const id=bytes32(q.get('id'));const r=await chainRecord(id);const pat=byAddress(r.patient);requireThat(pat?.role==='patient','Documento inexistente',404);await access(a,pat);return getDoc(id);}
  if(req.method==='GET'&&p==='/verify'){const id=bytes32(q.get('id'));const r=await chainRecord(id);const pat=byAddress(r.patient);requireThat(pat?.role==='patient','Documento inexistente',404);await access(a,pat);const entry=db.documents[id];requireThat(entry&&entry.digest===r.digest,'Compromiso no coincide',409);return {id,cid:entry.cid,digest:entry.digest,replicas:await verifyReplicas(entry),onChain:true};}
@@ -181,7 +186,12 @@ const server=http.createServer(async(req,res)=>{
     return;
     }
   requireThat(['GET','POST'].includes(req.method),'Método no permitido',405);
-  const b=req.method==='POST'?await bodyOf(req):{};const a=p.startsWith('/internal/')?null:getActor(req);
+  const b=req.method==='POST'?await bodyOf(req):{};
+  if(service==='identity'&&req.method==='POST'&&p==='/login'){const session=auth.login(b.username,b.password);requireThat(session&&byId(b.username),'Credenciales inválidas o límite de intentos',401);res.end(JSON.stringify({...session,actor:publicActor(byId(b.username))}));return;}
+  if(service==='identity'&&req.method==='POST'&&p==='/internal/session'){internal(req);const id=auth.resolve(b.token);requireThat(id,'Sesión inválida',401);res.end(JSON.stringify({id}));return;}
+  const a=p.startsWith('/internal/')?null:await getActor(req);
+  if(service==='identity'&&p==='/logout'&&req.method==='POST'){auth.logout(bearer(req));res.end(JSON.stringify({ok:true}));return;}
+  if(service==='identity'&&p==='/me'&&req.method==='GET'){res.end(JSON.stringify(publicActor(a)));return;}
   const handler=()=>routes[service](req,p,u.searchParams,b,a);
   const result=req.method==='POST'&&!p.startsWith('/internal/')?await serialize(handler):await handler();
   res.end(JSON.stringify(result,(_,v)=>typeof v==='bigint'?v.toString():v));
